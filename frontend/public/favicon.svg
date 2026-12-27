@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="krikbuzz-bg" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#b8f47c" />
+      <stop offset="100%" stop-color="#43d68b" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M20 0 H44 A20 20 0 0 1 64 20 V44 A20 20 0 0 1 44 64 H6 A6 6 0 0 1 0 58 V20 A20 20 0 0 1 20 0 Z"
+    fill="url(#krikbuzz-bg)"
+  />
+  <path
+    d="M19 15 H27.2 V29.5 L40.2 15 H49.5 L35.2 30.8 L50.5 49 H40.8 L29.8 35.6 L27.2 38.4 V49 H19 Z"
+    fill="#0d1911"
+  />
+</svg>

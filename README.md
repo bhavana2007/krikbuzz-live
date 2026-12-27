@@ -10,11 +10,19 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system architecture, sequence/repla
 - **Backend API Base**: https://krikbuzz-live-production-8b6ef825.up.railway.app
 - **Backend API Documentation (OpenAPI / Swagger)**: https://krikbuzz-live-production-8b6ef825.up.railway.app/docs
 
-## Non-Privileged Fan Access (Test Signup / Login)
+## Non-Privileged Fan Access (Test Login & Signup)
 
 Match viewing, live scoreboard, ball-by-ball feed, leaderboard, and Ask-the-Match are publicly accessible without signing in.
 
-To test authenticated fan features (over predictions and live chat) without privileged/admin access:
+### Intentional Public Demo Fan Credentials (Non-Privileged)
+
+A dedicated disposable fan account (`role: "fan"`, no admin access) is pre-registered in production for reviewers:
+- **Email**: `demo.fan@example.com`
+- **Password**: `KrikbuzzDemoFan!2027`
+- **Login page**: https://krikbuzz-live-sable-two.vercel.app/auth
+
+### Or Create Your Own Disposable Fan Account
+
 1. Open https://krikbuzz-live-sable-two.vercel.app/auth (or click **Sign in** in the header) and create a disposable fan account (e.g. `fan_test@example.com`, password >= 8 characters, display name). All public signups receive the non-privileged `"fan"` role.
 2. Or via API:
    ```bash
@@ -97,8 +105,8 @@ npm run build
 
 ## Verified Test & Benchmark Results
 
-- **Backend test suite**: **`71 passed in 21.15s`** (`pytest`).
-- **Frontend checks**: **`7 passed`** (`vitest`), `tsc --noEmit`, `eslint .`, and `vite build` all passed.
+- **Backend test suite**: **`72 passed in 31.49s`** (`pytest`).
+- **Frontend checks**: **`10 passed`** (`vitest`), `tsc --noEmit`, `eslint .`, and `vite build` all passed.
 
 ### Local 50-Client / 20-Ball WebSocket Benchmark (`SIMULATION_MODE=challenge`, port `8001`)
 - Connected clients: `50` (`0` client errors)

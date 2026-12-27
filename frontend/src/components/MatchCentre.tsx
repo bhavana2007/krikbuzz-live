@@ -95,6 +95,35 @@ function predictionStorageKey(
   return `krikbuzz-prediction:${userId}:${matchId}:${cycle}:${innings}:${over}`;
 }
 
+function readRecentPredictions(
+  userId: number,
+  matchId: string,
+  cycle: number,
+  excludeInnings: number,
+  excludeOver: number,
+): PredictionReceipt[] {
+  const prefix = `krikbuzz-prediction:${userId}:${matchId}:${cycle}:`;
+  const items: PredictionReceipt[] = [];
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key || !key.startsWith(prefix)) continue;
+      const item = readStoredPrediction(key);
+      if (
+        item &&
+        !(item.innings === excludeInnings && item.over === excludeOver)
+      ) {
+        items.push(item);
+      }
+    }
+  } catch {
+    return [];
+  }
+  return items
+    .sort((a, b) => b.innings - a.innings || b.over - a.over)
+    .slice(0, 3);
+}
+
 function initials(value: string): string {
   return value
     .trim()
@@ -157,6 +186,7 @@ export function MatchCentre() {
     Record<string, { fours: number; sixes: number }>
   >({});
   const [prediction, setPrediction] = useState<PredictionReceipt | null>(null);
+  const [recentPredictions, setRecentPredictions] = useState<PredictionReceipt[]>([]);
   const [predictionBusy, setPredictionBusy] = useState(false);
   const [predictionError, setPredictionError] = useState("");
   const [chatDraft, setChatDraft] = useState("");
@@ -176,16 +206,24 @@ export function MatchCentre() {
   const drainingRef = useRef(false);
   const socketGenerationRef = useRef(0);
   const refreshRef = useRef<Promise<void> | null>(null);
+  const refreshQueuedRef = useRef(false);
   const predictionRef = useRef(false);
 
   const updateScoreboard = useCallback(async () => {
-    if (refreshRef.current) return refreshRef.current;
+    if (refreshRef.current) {
+      refreshQueuedRef.current = true;
+      return refreshRef.current;
+    }
     const refresh = api
       .scoreboard(matchId)
       .then((scoreboard) => dispatch({ type: "scoreboard", scoreboard }))
       .catch(() => undefined)
       .finally(() => {
         if (refreshRef.current === refresh) refreshRef.current = null;
+        if (refreshQueuedRef.current) {
+          refreshQueuedRef.current = false;
+          void updateScoreboard();
+        }
       });
     refreshRef.current = refresh;
     return refresh;
@@ -392,9 +430,12 @@ export function MatchCentre() {
   useEffect(() => {
     if (!auth || !state.scoreboard) {
       setPrediction(null);
+      setRecentPredictions([]);
       return;
     }
     const scoreboard = state.scoreboard;
+    const currentCycle =
+      state.leaderboard?.cycle ?? scoreboard.lastDelivery?.cycle ?? 1;
     const targetInnings =
       scoreboard.predictionTarget?.innings ?? scoreboard.innings;
     const targetOver =
@@ -403,11 +444,21 @@ export function MatchCentre() {
     const key = predictionStorageKey(
       auth.user.id,
       matchId,
-      state.leaderboard?.cycle ?? scoreboard.lastDelivery?.cycle ?? 1,
+      currentCycle,
       targetInnings,
       targetOver,
     );
     setPrediction(readStoredPrediction(key));
+    setRecentPredictions(
+      readRecentPredictions(
+        auth.user.id,
+        matchId,
+        currentCycle,
+        targetInnings,
+        targetOver,
+      ),
+    );
+    setPredictionError("");
   }, [
     auth,
     matchId,
@@ -443,11 +494,7 @@ export function MatchCentre() {
   const eligibleOver =
     predictionTarget?.over ??
     (scoreboard ? Math.floor(scoreboard.legalBalls / 6) + 1 : 1);
-  const predictionOpen = Boolean(
-    predictionTarget
-      ? predictionTarget.open
-      : scoreboard?.status === "live" && scoreboard.wickets < 10,
-  );
+  const predictionOpen = Boolean(scoreboard?.predictionTarget?.open);
   const matchPhase = scoreboard?.phase ?? scoreboard?.status ?? "live";
   const nextDeliveryMs =
     scoreboard?.nextDeliveryAt && Number.isFinite(Date.parse(scoreboard.nextDeliveryAt))
@@ -825,7 +872,17 @@ export function MatchCentre() {
               </div>
             ) : (
               <>
-                <p className="panel-description">{auth ? predictionOpen ? "How many runs will the next over bring?" : "The next over prediction opens after this over settles." : "Sign in to predict the next over and earn leaderboard points."}</p>
+                <p className="panel-description">
+                  {!auth
+                    ? "Sign in to predict the next over and earn leaderboard points."
+                    : predictionOpen
+                      ? `How many runs will Innings ${targetInnings}, Over ${eligibleOver} bring?`
+                      : matchPhase === "completed" || scoreboard?.status === "completed"
+                        ? "Match completed — predictions reopen when the next cycle begins."
+                        : predictionTarget === null
+                          ? "Final over of the match in progress — predictions reopen for the next match cycle."
+                          : "Predictions for this over are currently locked."}
+                </p>
                 <div className="prediction-options">
                   {predictionOptions.map((option) => (
                     <button className="prediction-option" disabled={!auth || !predictionOpen || predictionBusy} key={option.bucket} onClick={() => void submitPrediction(option.bucket)} type="button">
@@ -839,6 +896,20 @@ export function MatchCentre() {
               </>
             )}
             {predictionError && prediction && <p className="inline-error" role="alert">{predictionError}</p>}
+            {recentPredictions.length > 0 && (
+              <div className="recent-predictions" aria-label="Previous predictions">
+                <div className="section-label"><span>YOUR RECENT CALLS</span><span>Per over</span></div>
+                {recentPredictions.map((item) => (
+                  <div className="prediction-receipt" key={`${item.cycle}-${item.innings}-${item.over}`}>
+                    <div className="receipt-icon"><Check size={16} /></div>
+                    <div className="receipt-copy">
+                      <strong>Inn {item.innings} · Over {item.over}: {item.bucket} runs</strong>
+                      <span>{item.settledPoints === null ? "Pending settlement" : `Settled · +${item.settledPoints} pts`}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {ownPoints !== null && <div className="your-points"><Award size={15} /><span>Your leaderboard points</span><strong>{ownPoints}</strong></div>}
           </section>
 

@@ -257,3 +257,51 @@ def test_initialize_database_adds_next_delivery_at_idempotently(tmp_path):
     assert row["team_a"] == "Mumbai"
     assert row["next_delivery_at"] is None
     legacy_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_consecutive_predictions_across_three_overs_with_pending_unsettled_prediction(
+    client, session_factory
+):
+    _, token = create_fan(session_factory, "Consecutive Fan")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Over 1 active -> predict Over 2
+    save_delivery(session_factory, outcome=1)
+    r2 = await client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 1, "over": 2, "bucket": "6-10"},
+        headers=headers,
+    )
+    assert r2.status_code == 201
+    assert r2.json()["points"] is None
+
+    # Finish Over 1 and start Over 2 -> Over 2 is still unsettled, Over 3 opens immediately
+    for _ in range(5):
+        save_delivery(session_factory, outcome=1)
+    save_delivery(session_factory, outcome=1)
+    sb2 = (await client.get("/api/matches/demo/scoreboard")).json()
+    assert sb2["currentOver"] == 2
+    assert sb2["predictionTarget"] == {"innings": 1, "over": 3, "open": True}
+
+    r3 = await client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 1, "over": 3, "bucket": "6-10"},
+        headers=headers,
+    )
+    assert r3.status_code == 201
+
+    # Finish Over 2 and start Over 3 -> Over 4 opens immediately
+    for _ in range(5):
+        save_delivery(session_factory, outcome=1)
+    save_delivery(session_factory, outcome=1)
+    sb3 = (await client.get("/api/matches/demo/scoreboard")).json()
+    assert sb3["currentOver"] == 3
+    assert sb3["predictionTarget"] == {"innings": 1, "over": 4, "open": True}
+
+    r4 = await client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 1, "over": 4, "bucket": "6-10"},
+        headers=headers,
+    )
+    assert r4.status_code == 201

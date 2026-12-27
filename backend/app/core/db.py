@@ -43,12 +43,18 @@ def initialize_database(db_engine: Engine = engine) -> None:
     ball_columns = {column["name"] for column in inspector.get_columns("balls")}
     legacy_ball_numbering = "ball" not in ball_columns
 
+    timestamp_type = (
+        "TIMESTAMP WITH TIME ZONE"
+        if db_engine.dialect.name == "postgresql"
+        else "TIMESTAMP"
+    )
     match_additions = {
         "cycle": "INTEGER NOT NULL DEFAULT 1",
         "max_overs": "INTEGER NOT NULL DEFAULT 20",
         "striker_name": "VARCHAR(120)",
         "non_striker_name": "VARCHAR(120)",
         "next_batter_number": "INTEGER NOT NULL DEFAULT 3",
+        "next_delivery_at": timestamp_type,
     }
     ball_additions = {
         "cycle": "INTEGER NOT NULL DEFAULT 1",

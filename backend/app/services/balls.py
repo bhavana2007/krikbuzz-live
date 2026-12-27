@@ -1,3 +1,4 @@
+from datetime import timedelta, timezone
 import logging
 import json
 import random
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.entities import AIJob, Ball, Match, Prediction, RealtimeEvent, User
+from app.models.entities import AIJob, Ball, Match, Prediction, RealtimeEvent, User, utcnow
 
 DeliveryOutcome: TypeAlias = int | str
 logger = logging.getLogger(__name__)
@@ -179,6 +180,98 @@ def _prepare_next_innings(match: Match) -> None:
         _reset_innings(match, 2)
 
 
+def _over_started(
+    db: Session,
+    match_id: str,
+    cycle: int,
+    innings: int,
+    over: int,
+) -> bool:
+    return (
+        db.scalar(
+            select(Ball.id)
+            .where(
+                Ball.match_id == match_id,
+                Ball.cycle == cycle,
+                Ball.innings == innings,
+                Ball.over == over,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def eligible_prediction_target(db: Session, match: Match) -> dict | None:
+    """Return the authoritative upcoming over open for prediction, or None when closed."""
+    if not match.is_live:
+        return None
+    completed = match.legal_balls >= match.max_overs * 6 or match.wickets >= 10
+    if completed:
+        if match.innings == 1:
+            return {"innings": 2, "over": 1, "open": True}
+        return None
+    current_over = min(match.max_overs, match.legal_balls // 6 + 1)
+    if not _over_started(db, match.id, match.cycle, match.innings, current_over):
+        return {"innings": match.innings, "over": current_over, "open": True}
+    if current_over < match.max_overs:
+        return {"innings": match.innings, "over": current_over + 1, "open": True}
+    if match.innings == 1:
+        return {"innings": 2, "over": 1, "open": True}
+    return None
+
+
+def next_delivery_delay_seconds(
+    ball: dict,
+    *,
+    max_overs: int,
+    legal_balls: int,
+    wickets: int,
+    mode: str | None = None,
+    challenge_interval: float | None = None,
+) -> float:
+    """Compute the delay until the next simulated delivery based on simulation mode."""
+    selected_mode = (mode or settings.simulation_mode).strip().lower()
+    if selected_mode != "realistic":
+        base = (
+            settings.demo_interval_seconds
+            if challenge_interval is None
+            else challenge_interval
+        )
+        return min(3.0, max(0.05, float(base)))
+    completed = legal_balls >= max_overs * 6 or wickets >= 10
+    if completed:
+        return max(0.05, settings.realistic_innings_break_seconds)
+    if ball.get("legal") and int(ball.get("ball", 0)) == 6:
+        return max(0.05, settings.realistic_over_break_seconds)
+    if ball.get("wicket"):
+        low = min(settings.realistic_wicket_min_seconds, settings.realistic_wicket_max_seconds)
+        high = max(settings.realistic_wicket_min_seconds, settings.realistic_wicket_max_seconds)
+        return max(0.05, random.uniform(low, high))
+    if int(ball.get("batterRuns", 0)) in (4, 6):
+        low = min(settings.realistic_boundary_min_seconds, settings.realistic_boundary_max_seconds)
+        high = max(settings.realistic_boundary_min_seconds, settings.realistic_boundary_max_seconds)
+        return max(0.05, random.uniform(low, high))
+    low = min(settings.realistic_normal_min_seconds, settings.realistic_normal_max_seconds)
+    high = max(settings.realistic_normal_min_seconds, settings.realistic_normal_max_seconds)
+    return max(0.05, random.uniform(low, high))
+
+
+def record_next_delivery_schedule(
+    db: Session,
+    match_id: str,
+    delay_seconds: float,
+) -> str | None:
+    """Persist server-authoritative next_delivery_at without touching ball sequencing."""
+    match = db.get(Match, match_id)
+    if match is None:
+        return None
+    next_at = utcnow() + timedelta(seconds=max(0.0, delay_seconds))
+    match.next_delivery_at = next_at
+    db.commit()
+    return next_at.isoformat()
+
+
 def scoreboard(db: Session, match: Match) -> dict:
     deliveries = db.scalars(
         select(Ball)
@@ -194,13 +287,30 @@ def scoreboard(db: Session, match: Match) -> dict:
     legal_balls = sum(int(ball.legal) for ball in deliveries)
     extras = sum(ball.extras for ball in deliveries)
     completed = legal_balls >= match.max_overs * 6 or wickets >= 10
+    current_over = min(match.max_overs, legal_balls // 6 + 1)
+    current_over_started = any(ball.over == current_over for ball in deliveries)
 
-    if not match.is_live:
+    if not match.is_live or (match.innings == 2 and completed):
         status = "completed"
+        phase = "completed"
     elif match.innings == 1 and completed:
         status = "innings_break"
+        phase = "innings_break"
+    elif legal_balls > 0 and legal_balls % 6 == 0 and not current_over_started:
+        status = "live"
+        phase = "over_break"
     else:
         status = "live"
+        phase = "live"
+
+    next_delivery_at = None
+    if match.next_delivery_at is not None:
+        ts = (
+            match.next_delivery_at.replace(tzinfo=timezone.utc)
+            if match.next_delivery_at.tzinfo is None
+            else match.next_delivery_at.astimezone(timezone.utc)
+        )
+        next_delivery_at = ts.isoformat()
 
     return {
         "matchId": match.id,
@@ -217,6 +327,11 @@ def scoreboard(db: Session, match: Match) -> dict:
         "nonStriker": match.non_striker_name,
         "lastDelivery": serialize_ball(deliveries[-1]) if deliveries else None,
         "status": status,
+        "phase": phase,
+        "currentOver": current_over,
+        "predictionTarget": eligible_prediction_target(db, match),
+        "nextDeliveryAt": next_delivery_at,
+        "simulationMode": settings.simulation_mode.strip().lower(),
         "lastSeq": match.last_seq,
     }
 

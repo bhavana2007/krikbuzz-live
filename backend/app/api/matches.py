@@ -30,6 +30,11 @@ class ScoreboardResponse(BaseModel):
     non_striker: str | None = Field(alias="nonStriker")
     last_delivery: dict[str, Any] | None = Field(alias="lastDelivery")
     status: str
+    phase: str = "live"
+    current_over: int = Field(default=1, alias="currentOver")
+    prediction_target: dict[str, Any] | None = Field(default=None, alias="predictionTarget")
+    next_delivery_at: str | None = Field(default=None, alias="nextDeliveryAt")
+    simulation_mode: str = Field(default="challenge", alias="simulationMode")
     last_seq: int = Field(alias="lastSeq")
 
 

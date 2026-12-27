@@ -35,6 +35,9 @@ class Match(Base):
     striker_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     non_striker_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     next_batter_number: Mapped[int] = mapped_column(Integer, default=3)
+    next_delivery_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class Ball(Base):

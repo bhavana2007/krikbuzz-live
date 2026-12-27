@@ -169,6 +169,7 @@ export function MatchCentre() {
   const [answerSource, setAnswerSource] = useState<
     "gemini" | "groq" | "scorebook" | "unknown" | null
   >(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [historyVersion, setHistoryVersion] = useState(0);
   const cursorRef = useRef(0);
   const pendingBallsRef = useRef(new Map<number, BallEvent>());
@@ -377,18 +378,34 @@ export function MatchCentre() {
   }, [drainBalls, loadError, loading, matchId]);
 
   useEffect(() => {
+    const nextDeliveryAt = state.scoreboard?.nextDeliveryAt;
+    if (!nextDeliveryAt || !Number.isFinite(Date.parse(nextDeliveryAt))) {
+      return;
+    }
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [state.scoreboard?.nextDeliveryAt]);
+
+  useEffect(() => {
     if (!auth || !state.scoreboard) {
       setPrediction(null);
       return;
     }
     const scoreboard = state.scoreboard;
-    const over = Math.floor(scoreboard.legalBalls / 6) + 1;
+    const targetInnings =
+      scoreboard.predictionTarget?.innings ?? scoreboard.innings;
+    const targetOver =
+      scoreboard.predictionTarget?.over ??
+      Math.floor(scoreboard.legalBalls / 6) + 1;
     const key = predictionStorageKey(
       auth.user.id,
       matchId,
       state.leaderboard?.cycle ?? scoreboard.lastDelivery?.cycle ?? 1,
-      scoreboard.innings,
-      over,
+      targetInnings,
+      targetOver,
     );
     setPrediction(readStoredPrediction(key));
   }, [
@@ -398,6 +415,8 @@ export function MatchCentre() {
     state.scoreboard,
     state.scoreboard?.innings,
     state.scoreboard?.legalBalls,
+    state.scoreboard?.predictionTarget?.innings,
+    state.scoreboard?.predictionTarget?.over,
   ]);
 
   useEffect(() => {
@@ -416,19 +435,28 @@ export function MatchCentre() {
 
   const scoreboard = state.scoreboard;
   const cycle = state.leaderboard?.cycle ?? scoreboard?.lastDelivery?.cycle ?? 1;
-  const eligibleOver = scoreboard
-    ? Math.floor(scoreboard.legalBalls / 6) + 1
-    : 1;
-  const overStarted = Boolean(
-    scoreboard?.lastDelivery &&
-      scoreboard.lastDelivery.innings === scoreboard.innings &&
-      scoreboard.lastDelivery.over === eligibleOver,
-  );
+  const currentOver =
+    scoreboard?.currentOver ??
+    (scoreboard ? Math.floor(scoreboard.legalBalls / 6) + 1 : 1);
+  const predictionTarget = scoreboard?.predictionTarget ?? null;
+  const targetInnings = predictionTarget?.innings ?? scoreboard?.innings ?? 1;
+  const eligibleOver =
+    predictionTarget?.over ??
+    (scoreboard ? Math.floor(scoreboard.legalBalls / 6) + 1 : 1);
   const predictionOpen = Boolean(
-    scoreboard?.status === "live" &&
-      scoreboard.wickets < 10 &&
-      !overStarted,
+    predictionTarget
+      ? predictionTarget.open
+      : scoreboard?.status === "live" && scoreboard.wickets < 10,
   );
+  const matchPhase = scoreboard?.phase ?? scoreboard?.status ?? "live";
+  const nextDeliveryMs =
+    scoreboard?.nextDeliveryAt && Number.isFinite(Date.parse(scoreboard.nextDeliveryAt))
+      ? Date.parse(scoreboard.nextDeliveryAt)
+      : null;
+  const countdownSeconds =
+    nextDeliveryMs !== null
+      ? Math.max(0, Math.ceil((nextDeliveryMs - nowMs) / 1000))
+      : null;
   const ownPoints =
     auth && state.leaderboard
       ? state.leaderboard.leaderboard.find(
@@ -482,7 +510,7 @@ export function MatchCentre() {
       const result = await api.predict(
         matchId,
         auth.token,
-        scoreboard.innings,
+        targetInnings,
         eligibleOver,
         bucket,
       );
@@ -705,7 +733,8 @@ export function MatchCentre() {
             </div>
           </div>
           <div className="scoreboard-footer">
-            <div className="innings-status"><span className={`status-dot ${scoreboard.status === "live" ? "status-dot-live" : ""}`} />{scoreboard.status.replace("_", " ")}</div>
+            <div className="innings-status"><span className={`status-dot ${matchPhase === "live" ? "status-dot-live" : ""}`} />{matchPhase.replace("_", " ")}{countdownSeconds !== null ? ` · Next ball ${countdownSeconds}s` : ""}</div>
+            <div className="score-footer-stat"><span>CURRENT OVER</span><strong>Over {currentOver}</strong></div>
             <div className="score-footer-stat"><span>EXTRAS</span><strong>{scoreboard.extras}</strong></div>
             <div className="score-footer-stat"><span>BOUNDARIES</span><strong><b>{boundaries.fours}</b> <small>4s</small><i /> <b>{boundaries.sixes}</b> <small>6s</small></strong></div>
             <div className="score-footer-stat"><span>DELIVERY</span><strong>#{state.lastSeq.toLocaleString()}</strong></div>
@@ -787,7 +816,7 @@ export function MatchCentre() {
 
           <section className="panel prediction-panel" data-tab="predictions">
             <PanelHeading eyebrow="FAN PREDICTION" title="Call the over" icon={<Zap size={17} />} />
-            <div className="over-target"><span>UP NEXT</span><strong>Over {eligibleOver}</strong><span className={predictionOpen ? "target-open" : "target-locked"}>{predictionOpen ? "OPEN" : "LOCKED"}</span></div>
+            <div className="over-target"><span>{matchPhase === "innings_break" ? "INNINGS BREAK · NEXT" : matchPhase === "over_break" ? "OVER BREAK · NEXT" : `CURRENT OVER ${currentOver} · NEXT`}</span><strong>Inn {targetInnings} · Over {eligibleOver}</strong><span className={predictionOpen ? "target-open" : "target-locked"}>{predictionOpen ? "OPEN" : "LOCKED"}</span></div>
             {prediction ? (
               <div className="prediction-receipt">
                 <div className="receipt-icon"><Check size={18} /></div>

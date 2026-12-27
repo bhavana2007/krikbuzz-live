@@ -5,6 +5,15 @@ class Settings(BaseSettings):
     jwt_secret: str = "development-only-change-me"
     jwt_exp_minutes: int = 1440
     demo_interval_seconds: float = 3.0
+    simulation_mode: str = "challenge"
+    realistic_normal_min_seconds: float = 12.0
+    realistic_normal_max_seconds: float = 18.0
+    realistic_boundary_min_seconds: float = 15.0
+    realistic_boundary_max_seconds: float = 20.0
+    realistic_wicket_min_seconds: float = 20.0
+    realistic_wicket_max_seconds: float = 30.0
+    realistic_over_break_seconds: float = 25.0
+    realistic_innings_break_seconds: float = 45.0
     event_poll_interval_seconds: float = 0.1
     websocket_queue_size: int = 256
     demo_max_overs: int = 20

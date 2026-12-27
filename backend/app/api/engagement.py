@@ -17,7 +17,7 @@ from app.core.db import get_db
 from app.core.security import current_user
 from app.models.entities import Ball, ChatAttempt, ChatMessage, Match, Prediction, RealtimeEvent, User, utcnow
 from app.services.ai import GeminiUnavailable, generate_text, generate_text_with_source
-from app.services.balls import _delivery_lock, _leaderboard_rows
+from app.services.balls import _delivery_lock, _leaderboard_rows, eligible_prediction_target
 from app.services.moderation import ChatModerator, ModerationUnavailable
 
 _DEFAULT_GENERATE_TEXT = generate_text
@@ -162,13 +162,11 @@ def submit_prediction(
         match = db.scalar(select(Match).where(Match.id == match_id).with_for_update())
         if match is None:
             raise HTTPException(404, "Match not found")
-        eligible_over = match.legal_balls // 6 + 1
+        target = eligible_prediction_target(db, match)
         if (
-            not match.is_live
-            or match.legal_balls >= match.max_overs * 6
-            or match.wickets >= 10
-            or body.innings != match.innings
-            or body.over != eligible_over
+            target is None
+            or body.innings != target["innings"]
+            or body.over != target["over"]
         ):
             raise HTTPException(409, "Predictions are only open for the next eligible over")
         started = db.scalar(

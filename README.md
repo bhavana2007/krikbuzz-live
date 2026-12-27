@@ -6,9 +6,9 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system architecture, sequence/repla
 
 ## Key Features
 
-- **Real-time match engine**: Continuous cricket simulator generating one delivery every 3 seconds with single-leader election (PostgreSQL advisory lock / SQLite file lock).
+- **Real-time match engine & simulation modes**: Configurable `SIMULATION_MODE=challenge` (fixed 3s cadence for challenge benchmarks) or `SIMULATION_MODE=realistic` (12–18s normal deliveries, 15–20s boundaries, 20–30s wickets, 25s over breaks, 45s innings breaks) with single-leader election (PostgreSQL advisory lock / SQLite file lock) and server-authoritative `nextDeliveryAt` timestamps.
 - **Durable ball history & WebSocket replay**: Monotonic per-match `seq` cursors, gap repair, and bounded priority queues so live balls are never starved by AI side-events.
-- **Predictions & leaderboard**: Over-bucket predictions (`0-5`, `6-10`, `11+`), automatic lock on first delivery, and exact/adjacent scoring (`10 / 3 / 0`).
+- **Upcoming-over predictions & leaderboard**: Fans can predict the upcoming over (`K+1`) while over `K` is in progress and during breaks; predictions lock atomically before the first delivery (including wides/no-balls) of the target over and settle `10 / 3 / 0`.
 - **Persistent live fan chat with local AI moderation**:
   - Local CPU inference using `minuva/MiniLMv2-toxic-jigsaw-lite-onnx` (~22.86 MB quantized ONNX, pinned revision, loaded once).
   - Fail-closed behavior: HTTP `422` for abusive messages (never persisted or broadcast), HTTP `429` for rate limiting (5 attempts / 10s), HTTP `503` if moderation is unavailable.

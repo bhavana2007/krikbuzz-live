@@ -45,6 +45,11 @@ export type Scoreboard = {
   nonStriker: string | null;
   lastDelivery: BallEvent | null;
   status: "live" | "innings_break" | "completed" | string;
+  phase?: "live" | "over_break" | "innings_break" | "completed" | string;
+  currentOver?: number;
+  predictionTarget?: { innings: number; over: number; open: boolean } | null;
+  nextDeliveryAt?: string | null;
+  simulationMode?: "challenge" | "realistic" | string;
   lastSeq: number;
 };
 

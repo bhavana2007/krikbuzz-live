@@ -59,8 +59,11 @@ leader connection also stops writes. Other application instances retry for
 leadership. SQLite uses a non-blocking OS file lock beside the database so
 multiple API processes sharing the same SQLite file cannot run competing
 simulators; process exit automatically releases the lock.
-The demo worker uses a steady cadence capped at three seconds between
-scheduled deliveries, independent of whether any clients are connected.
+The demo worker supports `SIMULATION_MODE=challenge` (steady three-second
+cadence) and `SIMULATION_MODE=realistic` (configurable randomized delivery
+pauses plus 25s over breaks and 45s innings breaks), persisting a
+server-authoritative `next_delivery_at` timestamp on the `Match` row without
+blocking WebSockets, API requests, or AI jobs.
 
 Every `Ball` distinguishes:
 
@@ -93,8 +96,11 @@ player data.
 Prediction writes and delivery starts lock the same match row on PostgreSQL;
 the existing process-wide SQLite delivery lock also serializes local
 prediction submissions and simulation. The database enforces uniqueness over
-fan, match, cycle, innings, and over. The next eligible over remains open only
-until its first delivery, including an illegal delivery. At six legal balls or
+fan, match, cycle, innings, and over. `eligible_prediction_target()` computes
+the upcoming over (`current_over + 1` once `current_over` has started, or
+innings 2 over 1 during the final over/break of innings 1), remaining open
+during breaks and locking atomically before the first delivery (including
+illegal deliveries) of the target over. At six legal balls or
 an innings end, one transaction totals `Ball.runs` (including extras), assigns
 10/3/0 for exact/adjacent/other buckets, and writes a leaderboard outbox
 event. If the innings stops mid-over, its partial over is settled using the

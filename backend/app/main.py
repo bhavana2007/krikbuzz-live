@@ -32,7 +32,12 @@ from app.core.db import (
 )
 from app.models.entities import Ball, Match, RealtimeEvent
 from app.services.ai import close_clients
-from app.services.balls import deliver, serialize_ball
+from app.services.balls import (
+    deliver,
+    next_delivery_delay_seconds,
+    record_next_delivery_schedule,
+    serialize_ball,
+)
 from app.services.ai_queue import (
     AI_WORKER_COUNT,
     ai_worker,
@@ -374,17 +379,39 @@ def _simulator_worker(
                     lock_connection = None
                     continue
 
+            delay = interval
             try:
                 if lock_connection is not None:
                     with session_factory(bind=lock_connection) as db:
-                        deliver(db, "demo")
+                        ball = deliver(db, "demo")
+                        match_row = db.get(Match, "demo")
+                        delay = next_delivery_delay_seconds(
+                            ball,
+                            max_overs=match_row.max_overs if match_row else settings.demo_max_overs,
+                            legal_balls=match_row.legal_balls if match_row else 0,
+                            wickets=match_row.wickets if match_row else 0,
+                            challenge_interval=interval,
+                        )
+                        record_next_delivery_schedule(db, "demo", delay)
                 else:
                     with session_factory() as db:
-                        deliver(db, "demo")
+                        ball = deliver(db, "demo")
+                        match_row = db.get(Match, "demo")
+                        delay = next_delivery_delay_seconds(
+                            ball,
+                            max_overs=match_row.max_overs if match_row else settings.demo_max_overs,
+                            legal_balls=match_row.legal_balls if match_row else 0,
+                            wickets=match_row.wickets if match_row else 0,
+                            challenge_interval=interval,
+                        )
+                        record_next_delivery_schedule(db, "demo", delay)
             except Exception:
                 logger.exception("Demo simulator delivery failed")
 
-            next_delivery += interval
+            if settings.simulation_mode.strip().lower() == "realistic":
+                next_delivery = time.monotonic() + delay
+            else:
+                next_delivery += delay
             stop_event.wait(max(0, next_delivery - time.monotonic()))
     finally:
         if lock_connection is not None:
